@@ -1,7 +1,8 @@
 """Indian equity & F&O statutory charges, brokerage, and net P&L calculator.
 
-Covers NSE/BSE Equity Intraday (MIS), Equity Delivery (CNC), Equity/Index Futures,
-and Equity/Index Options using standard discount-broker rates (₹20/order cap).
+Updated for:
+- NSE transaction charge revision effective March 1, 2026 (Futures: 0.00183%, Options: 0.03553% incl. IPFT).
+- Union Budget F&O STT hike effective April 1, 2026 (Futures: 0.05% sell side, Options: 0.15% sell premium).
 """
 
 from __future__ import annotations
@@ -11,41 +12,41 @@ from typing import Literal
 
 Segment = Literal["EQ_MIS", "EQ_CNC", "FUT", "OPT"]
 
-# Standard NSE charges & statutory Indian tax rates (2024-2026 baseline; configurable if revised).
+# Standard NSE charges & statutory Indian tax rates (effective April 1, 2026).
 RATE_TABLE: dict[Segment, dict[str, float]] = {
     "EQ_MIS": {
         "brokerage_pct": 0.0003,      # 0.03% or ₹20 per executed order, whichever lower
         "brokerage_cap": 20.0,
-        "stt_sell_pct": 0.00025,      # 0.025% on sell side
+        "stt_sell_pct": 0.00025,      # 0.025% on sell side (unchanged)
         "stt_buy_pct": 0.0,
-        "exchange_pct": 0.0000297,    # NSE CM txn charge ~0.00297%
+        "exchange_pct": 0.0000297,    # NSE CM txn charge 0.00297%
         "sebi_pct": 0.000001,         # ₹10 per crore = 0.0001%
         "stamp_buy_pct": 0.00003,     # 0.003% on buy side
     },
     "EQ_CNC": {
-        "brokerage_pct": 0.0,         # Zero delivery brokerage at major discount brokers (or ₹20 flat)
+        "brokerage_pct": 0.0,         # Zero delivery brokerage at major discount brokers
         "brokerage_cap": 0.0,
-        "stt_sell_pct": 0.001,        # 0.1% on sell
-        "stt_buy_pct": 0.001,         # 0.1% on buy
-        "exchange_pct": 0.0000297,
+        "stt_sell_pct": 0.001,        # 0.1% on sell (unchanged)
+        "stt_buy_pct": 0.001,         # 0.1% on buy (unchanged)
+        "exchange_pct": 0.0000297,    # NSE CM txn charge 0.00297%
         "sebi_pct": 0.000001,
         "stamp_buy_pct": 0.00015,     # 0.015% on buy side
     },
     "FUT": {
         "brokerage_pct": 0.0003,
         "brokerage_cap": 20.0,
-        "stt_sell_pct": 0.0002,       # 0.02% on sell side
+        "stt_sell_pct": 0.0005,       # 0.05% on sell side (effective April 1, 2026; was 0.02%)
         "stt_buy_pct": 0.0,
-        "exchange_pct": 0.0000173,    # NSE Futures txn charge ~0.00173%
+        "exchange_pct": 0.0000183,    # NSE Futures txn charge 0.00183% (effective March 1, 2026)
         "sebi_pct": 0.000001,
         "stamp_buy_pct": 0.00002,     # 0.002% on buy side
     },
     "OPT": {
         "brokerage_pct": 0.0,         # Flat ₹20 per order
         "brokerage_cap": 20.0,
-        "stt_sell_pct": 0.001,        # 0.1% on sell premium
+        "stt_sell_pct": 0.0015,       # 0.15% on sell premium (effective April 1, 2026; was 0.10%)
         "stt_buy_pct": 0.0,
-        "exchange_pct": 0.0003503,    # NSE Options txn charge on premium ~0.03503%
+        "exchange_pct": 0.0003553,    # NSE Options txn charge 0.03553% on premium (March 2026)
         "sebi_pct": 0.000001,
         "stamp_buy_pct": 0.00003,     # 0.003% on buy side
     },
@@ -104,10 +105,10 @@ def estimate_round_trip_charges(
     sell_brok = _calc_order_brokerage(sell_val, rates["brokerage_pct"], rates["brokerage_cap"])
     brokerage = buy_brok + sell_brok
 
-    stt = round(buy_val * rates["stt_buy_pct"] + sell_val * rates["stt_sell_pct"])
+    stt = float(round(buy_val * rates["stt_buy_pct"] + sell_val * rates["stt_sell_pct"]))
     exchange_txn = turnover * rates["exchange_pct"]
     sebi_fee = turnover * rates["sebi_pct"]
-    stamp_duty = round(buy_val * rates["stamp_buy_pct"])
+    stamp_duty = float(round(buy_val * rates["stamp_buy_pct"]))
     gst = 0.18 * (brokerage + exchange_txn + sebi_fee)
 
     # DP charges (~₹15.93 incl. GST) apply only on CNC sell delivery
@@ -127,10 +128,10 @@ def estimate_round_trip_charges(
         sell_value=round(sell_val, 2),
         turnover=round(turnover, 2),
         brokerage=round(brokerage, 2),
-        stt=float(stt),
+        stt=stt,
         exchange_txn=round(exchange_txn, 2),
         sebi_fee=round(sebi_fee, 4),
-        stamp_duty=float(stamp_duty),
+        stamp_duty=stamp_duty,
         gst=round(gst, 2),
         total_charges=total_charges,
         gross_pnl=gross_pnl,

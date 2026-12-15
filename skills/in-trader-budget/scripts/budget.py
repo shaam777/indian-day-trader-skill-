@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import sqlite3
 import sys
+import urllib.error
 from pathlib import Path
 
 for _p in (Path(__file__).resolve().parents[3] / "shared", Path(__file__).resolve().parents[2] / "shared", Path.home() / ".india-trader" / "shared"):
@@ -14,7 +16,7 @@ for _p in (Path(__file__).resolve().parents[3] / "shared", Path(__file__).resolv
 from india_trader._cli_helper import print_json
 from india_trader.brokers.paper import PaperLedger
 from india_trader.config import load_config
-from india_trader.nse_client import NSEClient
+from india_trader.nse_client import NSEBlockedError, NSEClient
 from india_trader.risk import size_position
 
 
@@ -31,12 +33,14 @@ def main() -> None:
     args = parser.parse_args()
 
     cfg = load_config()
+    warnings: list[str] = []
     capital = args.capital
     if capital <= 0:
         try:
             ledger = PaperLedger(cfg["ledger_path"], cfg["capital_inr"])
             capital = float(ledger.get_summary()["cash_balance_inr"])
-        except Exception:
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            warnings.append(f"Could not read paper ledger balance ({exc}); using config capital_inr.")
             capital = float(cfg.get("capital_inr", 100000.0))
 
     risk_pct = args.risk_pct if args.risk_pct > 0 else float(cfg.get("max_risk_per_trade_pct", 1.0))
@@ -52,7 +56,8 @@ def main() -> None:
         try:
             lots = NSEClient(cache_dir=cfg.get("cache_dir")).get_fno_lot_sizes()
             lot_size = lots.get(args.symbol.upper(), 1)
-        except Exception:
+        except (urllib.error.URLError, urllib.error.HTTPError, NSEBlockedError, OSError, ValueError) as exc:
+            warnings.append(f"Could not fetch F&O lot size ({exc}); defaulting to 1.")
             lot_size = 1
     lot_size = max(1, lot_size)
 
@@ -68,6 +73,7 @@ def main() -> None:
     sizing["segment"] = args.segment
     sizing["capital_inr"] = round(capital, 2)
     sizing["leverage_used"] = leverage
+    sizing["warnings"] = warnings
     print_json(sizing)
 
 

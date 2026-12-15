@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import urllib.error
 import uuid
 from pathlib import Path
 
@@ -53,7 +54,7 @@ def main() -> None:
     alerts_path = expand_path(cfg.get("alerts_path", "~/.india-trader/alerts.json"))
 
     if args.cmd == "status":
-        print_json(get_market_status(mis_cutoff=cfg.get("mis_square_off_ist", "15:15")))
+        print_json(get_market_status(mis_cutoff=cfg.get("mis_square_off_ist", "15:15"), cache_dir=cfg.get("cache_dir")))
         return
 
     alerts = _load_alerts(alerts_path)
@@ -104,11 +105,11 @@ def main() -> None:
                     alert["triggered_ltp"] = ltp
                     alert["triggered_at"] = now_ist().isoformat()
                     triggered.append(alert)
-            except Exception as exc:
+            except (urllib.error.URLError, urllib.error.HTTPError, RuntimeError, ValueError, OSError) as exc:
                 alert["last_error"] = str(exc)
         _save_alerts(alerts_path, alerts)
         print_json({
-            "market_status": get_market_status(mis_cutoff=cfg.get("mis_square_off_ist", "15:15")),
+            "market_status": get_market_status(mis_cutoff=cfg.get("mis_square_off_ist", "15:15"), cache_dir=cfg.get("cache_dir")),
             "newly_triggered": triggered,
             "active_count": sum(1 for a in alerts if not a.get("triggered")),
         })

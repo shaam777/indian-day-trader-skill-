@@ -1,7 +1,7 @@
-"""Zero-dependency NSE/BSE public market & regulatory data client.
+"""NSE/BSE public market & regulatory data client.
 
-Uses urllib + CookieJar to warm up nseindia.com cookies and caches static
-reference files (EQUITY_L.csv, F&O lot sizes, F&O ban list) locally.
+Prefers stable static CSV endpoints on nsearchives.nseindia.com and surfaces
+explicit NSEBlockedError when Akamai/Cloudflare blocks www.nseindia.com/api/*.
 """
 
 from __future__ import annotations
@@ -15,12 +15,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 NSE_BASE = "https://www.nseindia.com"
 NSE_ARCHIVE_BASE = "https://nsearchives.nseindia.com"
-BSE_API_BASE = "https://api.bseindia.com/BseIndiaAPI/api"
 
 DEFAULT_HEADERS = {
     "User-Agent": (
@@ -33,6 +33,10 @@ DEFAULT_HEADERS = {
     "Accept-Encoding": "gzip, deflate",
     "Referer": "https://www.nseindia.com/",
 }
+
+
+class NSEBlockedError(RuntimeError):
+    """Raised when www.nseindia.com returns 401/403 (Akamai/Cloudflare protection)."""
 
 
 class NSEClient:
@@ -56,12 +60,17 @@ class NSEClient:
         if self._warmed:
             return
         req = urllib.request.Request(NSE_BASE, headers=DEFAULT_HEADERS)
-        with self.opener.open(req, timeout=self.timeout) as resp:
-            self._read_response(resp)
+        try:
+            with self.opener.open(req, timeout=self.timeout) as resp:
+                self._read_response(resp)
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403):
+                raise NSEBlockedError(f"NSE homepage blocked automated cookie warm-up (HTTP {exc.code}).") from exc
+            raise
         self._warmed = True
 
     def _get_bytes(self, url: str, headers: dict[str, str] | None = None, warm_nse: bool = True) -> bytes:
-        if warm_nse and "nseindia.com" in url:
+        if warm_nse and "www.nseindia.com" in url:
             self._ensure_cookies()
         merged = dict(DEFAULT_HEADERS)
         if headers:
@@ -71,11 +80,16 @@ class NSEClient:
             with self.opener.open(req, timeout=self.timeout) as resp:
                 return self._read_response(resp)
         except urllib.error.HTTPError as exc:
-            if exc.code in (401, 403) and warm_nse:
+            if exc.code in (401, 403) and warm_nse and "www.nseindia.com" in url:
                 self._warmed = False
                 self._ensure_cookies()
-                with self.opener.open(req, timeout=self.timeout) as resp:
-                    return self._read_response(resp)
+                try:
+                    with self.opener.open(req, timeout=self.timeout) as resp:
+                        return self._read_response(resp)
+                except urllib.error.HTTPError as retry_exc:
+                    raise NSEBlockedError(f"NSE endpoint blocked (HTTP {retry_exc.code}): {url}") from retry_exc
+            if exc.code in (401, 403):
+                raise NSEBlockedError(f"NSE endpoint blocked (HTTP {exc.code}): {url}") from exc
             raise
 
     def get_json(
@@ -90,9 +104,10 @@ class NSEClient:
             if cached is not None:
                 return json.loads(cached)
         raw = self._get_bytes(url, warm_nse=warm_nse).decode("utf-8", errors="replace")
+        parsed = json.loads(raw)
         if cache_name:
             self._write_cache(cache_name, raw)
-        return json.loads(raw)
+        return parsed
 
     def _read_cache(self, name: str, ttl_seconds: int) -> str | None:
         path = self.cache_dir / name
@@ -117,15 +132,23 @@ class NSEClient:
         return [{k.strip(): (v.strip() if v else "") for k, v in row.items() if k} for row in reader]
 
     def get_company_name(self, symbol: str) -> str | None:
-        """Resolve full company name from EQUITY_L.csv for better news matching."""
+        """Resolve full company name from EQUITY_L.csv for news and search matching."""
         sym = symbol.strip().upper()
         for row in self.get_equity_master():
             if row.get("SYMBOL", "").upper() == sym:
                 return row.get("NAME OF COMPANY") or None
         return None
 
+    def get_equity_series(self, symbol: str) -> str | None:
+        """Resolve NSE series (EQ, BE, BZ, SM, etc.) from EQUITY_L.csv."""
+        sym = symbol.strip().upper()
+        for row in self.get_equity_master():
+            if row.get("SYMBOL", "").upper() == sym:
+                return row.get("SERIES", "").upper() or None
+        return None
+
     def get_index_constituents(self, index_name: str = "NIFTY 50", ttl_seconds: int = 43200) -> list[dict[str, Any]]:
-        """Fetch constituents for an NSE index via nsearchives CSV (fallback to NSE JSON API)."""
+        """Fetch constituents for an NSE index via nsearchives CSV (fallback to JSON API)."""
         archive_map = {
             "NIFTY 50": "ind_nifty50list.csv",
             "NIFTY 500": "ind_nifty500list.csv",
@@ -136,26 +159,23 @@ class NSEClient:
         key = index_name.strip().upper()
         csv_name = archive_map.get(key)
         if csv_name:
-            try:
-                cached = self._read_cache(csv_name, ttl_seconds)
-                if cached is None:
-                    url = f"{NSE_ARCHIVE_BASE}/content/indices/{csv_name}"
-                    cached = self._get_bytes(url, warm_nse=False).decode("utf-8", errors="replace")
-                    self._write_cache(csv_name, cached)
-                rows = [
-                    {
-                        "symbol": (r.get("Symbol") or "").strip().upper(),
-                        "companyName": (r.get("Company Name") or "").strip(),
-                        "industry": (r.get("Industry") or "").strip(),
-                        "series": (r.get("Series") or "").strip(),
-                    }
-                    for r in csv.DictReader(io.StringIO(cached))
-                    if (r.get("Symbol") or "").strip()
-                ]
-                if rows:
-                    return rows
-            except Exception:
-                pass
+            cached = self._read_cache(csv_name, ttl_seconds)
+            if cached is None:
+                url = f"{NSE_ARCHIVE_BASE}/content/indices/{csv_name}"
+                cached = self._get_bytes(url, warm_nse=False).decode("utf-8", errors="replace")
+                self._write_cache(csv_name, cached)
+            rows = [
+                {
+                    "symbol": (r.get("Symbol") or "").strip().upper(),
+                    "companyName": (r.get("Company Name") or "").strip(),
+                    "industry": (r.get("Industry") or "").strip(),
+                    "series": (r.get("Series") or "").strip(),
+                }
+                for r in csv.DictReader(io.StringIO(cached))
+                if (r.get("Symbol") or "").strip()
+            ]
+            if rows:
+                return rows
 
         encoded = urllib.parse.quote(index_name)
         safe = index_name.replace(" ", "_")
@@ -215,8 +235,24 @@ class NSEClient:
                     break
         return lots
 
+    def sync_holidays(self) -> dict[int, dict[str, str]]:
+        """Sync official NSE trading holidays and cache by year."""
+        data = self.get_json(f"{NSE_BASE}/api/holiday-master?type=trading")
+        cm_rows = data.get("CM", []) if isinstance(data, dict) else []
+        by_year: dict[int, dict[str, str]] = {}
+        for row in cm_rows:
+            raw_date = str(row.get("tradingDate", "")).strip()
+            desc = str(row.get("description", "Exchange Holiday")).strip()
+            if not raw_date:
+                continue
+            dt = datetime.strptime(raw_date, "%d-%b-%Y").date()
+            by_year.setdefault(dt.year, {})[dt.isoformat()] = desc
+        for year, mapping in by_year.items():
+            self._write_cache(f"holidays_{year}.json", json.dumps(mapping, indent=2))
+        return by_year
+
     def get_option_chain(self, symbol: str) -> dict[str, Any]:
-        """Fetch NSE option chain JSON for an index (NIFTY, BANKNIFTY) or F&O equity."""
+        """Fetch NSE option chain JSON for an index or F&O equity."""
         sym = symbol.upper()
         endpoint = (
             f"{NSE_BASE}/api/option-chain-indices?symbol={urllib.parse.quote(sym)}"
@@ -250,22 +286,20 @@ class NSEClient:
         return data.get("data", []) if isinstance(data, dict) else []
 
     def get_bulk_block_deals(self, ttl_seconds: int = 600) -> dict[str, Any]:
-        """Fetch latest NSE bulk & block deals from nsearchives CSVs (fallback to JSON API)."""
-        try:
-            bulk_raw = self._read_cache("bulk.csv", ttl_seconds)
-            if bulk_raw is None:
-                bulk_raw = self._get_bytes(f"{NSE_ARCHIVE_BASE}/content/equities/bulk.csv", warm_nse=False).decode("utf-8", errors="replace")
-                self._write_cache("bulk.csv", bulk_raw)
-            block_raw = self._read_cache("block.csv", ttl_seconds)
-            if block_raw is None:
-                block_raw = self._get_bytes(f"{NSE_ARCHIVE_BASE}/content/equities/block.csv", warm_nse=False).decode("utf-8", errors="replace")
-                self._write_cache("block.csv", block_raw)
-            bulk_rows = list(csv.DictReader(io.StringIO(bulk_raw)))
-            block_rows = list(csv.DictReader(io.StringIO(block_raw)))
-            return {"BULK_DEALS_DATA": bulk_rows, "BLOCK_DEALS_DATA": block_rows, "source": "nsearchives_csv"}
-        except Exception:
-            bulk = self.get_json(f"{NSE_BASE}/api/snapshot-capital-market-largedeal", ttl_seconds=ttl_seconds)
-            return bulk if isinstance(bulk, dict) else {"data": bulk}
+        """Fetch latest NSE bulk & block deals from nsearchives CSVs."""
+        bulk_raw = self._read_cache("bulk.csv", ttl_seconds)
+        if bulk_raw is None:
+            bulk_raw = self._get_bytes(f"{NSE_ARCHIVE_BASE}/content/equities/bulk.csv", warm_nse=False).decode("utf-8", errors="replace")
+            self._write_cache("bulk.csv", bulk_raw)
+        block_raw = self._read_cache("block.csv", ttl_seconds)
+        if block_raw is None:
+            block_raw = self._get_bytes(f"{NSE_ARCHIVE_BASE}/content/equities/block.csv", warm_nse=False).decode("utf-8", errors="replace")
+            self._write_cache("block.csv", block_raw)
+        return {
+            "BULK_DEALS_DATA": list(csv.DictReader(io.StringIO(bulk_raw))),
+            "BLOCK_DEALS_DATA": list(csv.DictReader(io.StringIO(block_raw))),
+            "source": "nsearchives_csv",
+        }
 
     def get_fii_dii_activity(self) -> list[dict[str, Any]]:
         """Fetch daily provisional FII/FPI and DII trading activity from NSE."""

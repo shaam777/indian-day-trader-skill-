@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import urllib.error
 from typing import Any
 
 from .costs import Segment, estimate_round_trip_charges
+from .nse_client import NSEBlockedError, NSEClient
 
 
 def size_position(
@@ -150,3 +153,92 @@ def evaluate_trade_risk(
         "blocks": blocks,
         "warnings": warnings,
     }
+
+
+def run_pre_trade_risk_check(
+    cfg: dict[str, Any],
+    *,
+    symbol: str,
+    segment: Segment,
+    product: str,
+    side: str,
+    qty: int,
+    entry_price: float,
+    stop_price: float,
+    target_price: float,
+    today_net_pnl_inr: float = 0.0,
+    open_positions_count: int = 0,
+    lot_size: int = 1,
+    skip_nse: bool = False,
+    broker_quote: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Gather NSE/broker metadata cleanly and evaluate pre-trade compliance."""
+    series = "EQ"
+    surv = ""
+    upper_c: float | None = None
+    lower_c: float | None = None
+    in_ban = False
+    resolved_lot = lot_size
+    metadata_warnings: list[str] = []
+
+    if broker_quote:
+        if broker_quote.get("upper_circuit"):
+            upper_c = float(broker_quote["upper_circuit"])
+        if broker_quote.get("lower_circuit"):
+            lower_c = float(broker_quote["lower_circuit"])
+
+    if not skip_nse:
+        nse = NSEClient(cache_dir=cfg.get("cache_dir"))
+        try:
+            eq_series = nse.get_equity_series(symbol)
+            if eq_series:
+                series = eq_series
+        except (urllib.error.URLError, urllib.error.HTTPError, NSEBlockedError, OSError, ValueError) as exc:
+            metadata_warnings.append(f"Could not resolve EQUITY_L.csv series: {exc}")
+
+        try:
+            q = nse.get_equity_quote(symbol)
+            info = q.get("quote", {}).get("info", {})
+            price_info = q.get("quote", {}).get("priceInfo", {})
+            sec_info = q.get("quote", {}).get("securityInfo", {})
+            series = info.get("series") or sec_info.get("series") or series
+            surv = str(sec_info.get("surveillance", {}).get("surv") or "")
+            if price_info.get("upperCP"):
+                upper_c = float(price_info["upperCP"])
+            if price_info.get("lowerCP"):
+                lower_c = float(price_info["lowerCP"])
+        except (urllib.error.URLError, urllib.error.HTTPError, NSEBlockedError, json.JSONDecodeError, ValueError, OSError) as exc:
+            metadata_warnings.append(f"Could not fetch live NSE quote metadata: {exc}")
+
+        if segment in ("FUT", "OPT"):
+            try:
+                in_ban = symbol.upper() in set(nse.get_fno_ban_list())
+                if resolved_lot <= 1:
+                    resolved_lot = nse.get_fno_lot_sizes().get(symbol.upper(), 1)
+            except (urllib.error.URLError, urllib.error.HTTPError, NSEBlockedError, ValueError, OSError) as exc:
+                metadata_warnings.append(f"Could not fetch NSE F&O ban/lot list: {exc}")
+
+    verdict = evaluate_trade_risk(
+        cfg,
+        symbol=symbol,
+        segment=segment,
+        product=product,
+        side=side,
+        qty=qty,
+        entry_price=entry_price,
+        stop_price=stop_price,
+        target_price=target_price,
+        today_net_pnl_inr=today_net_pnl_inr,
+        open_positions_count=open_positions_count,
+        series=series,
+        surveillance_stage=surv,
+        upper_circuit=upper_c,
+        lower_circuit=lower_c,
+        in_fno_ban=in_ban,
+        lot_size=resolved_lot,
+    )
+    verdict["series"] = series
+    verdict["in_fno_ban"] = in_ban
+    verdict["lot_size"] = resolved_lot
+    verdict["warnings"].extend(metadata_warnings)
+    return verdict

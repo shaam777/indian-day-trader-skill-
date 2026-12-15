@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+import urllib.error
 from pathlib import Path
 
 for _p in (Path(__file__).resolve().parents[3] / "shared", Path(__file__).resolve().parents[2] / "shared", Path.home() / ".india-trader" / "shared"):
@@ -13,7 +15,9 @@ for _p in (Path(__file__).resolve().parents[3] / "shared", Path(__file__).resolv
 
 from india_trader._cli_helper import print_json
 from india_trader.config import load_config
-from india_trader.nse_client import NSEClient
+from india_trader.nse_client import NSEBlockedError, NSEClient
+
+NSE_ERRORS = (urllib.error.URLError, urllib.error.HTTPError, NSEBlockedError, json.JSONDecodeError, ValueError, OSError)
 
 
 def main() -> None:
@@ -29,7 +33,7 @@ def main() -> None:
     try:
         pit = nse.get_insider_trading_pit(args.symbol or None)
         out["sebi_pit_insider_trades"] = pit[: args.limit]
-    except Exception as exc:
+    except NSE_ERRORS as exc:
         out["sebi_pit_error"] = str(exc)
 
     try:
@@ -42,12 +46,12 @@ def main() -> None:
             block = [d for d in block if str(d.get("Symbol") or d.get("symbol") or "").upper() == sym]
         out["bulk_deals"] = bulk[: args.limit]
         out["block_deals"] = block[: args.limit]
-    except Exception as exc:
+    except NSE_ERRORS as exc:
         out["bulk_block_error"] = str(exc)
 
     try:
         out["fii_dii_activity"] = nse.get_fii_dii_activity()
-    except Exception as exc:
+    except NSE_ERRORS as exc:
         out["fii_dii_error"] = str(exc)
 
     print_json(out)

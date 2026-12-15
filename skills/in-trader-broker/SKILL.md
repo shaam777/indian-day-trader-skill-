@@ -19,8 +19,9 @@ Defaults strictly to **paper trading (`paper: true`)** with Indian statutory cha
    python scripts/broker.py auth-status
    python scripts/broker.py portfolio
    ```
-2. Place a **paper** trade (after `in-trader-risk` approves):
+2. Place a **paper** trade (automatically runs `evaluate_trade_risk` before execution):
    ```bash
-   python scripts/broker.py order --symbol SBIN --exchange NSE --side BUY --qty 50 --order-type MARKET --product MIS --segment EQ_MIS --price 810
+   python scripts/broker.py order --symbol SBIN --exchange NSE --side BUY --qty 50 --order-type MARKET --product MIS --segment EQ_MIS --price 810 --stop 800 --target 830
    ```
-3. **Live execution guardrail:** Before running `--live --confirm YES`, present the complete order ticket (symbol, exchange, segment, product, qty, entry, stop, target, charges) and wait for the user's explicit `"yes"`.
+   *(Pass `--closing-order` only when squaring off an existing open position.)*
+3. **Live execution guardrail:** Requires `"paper": false` in `config.json`, `--live --confirm YES`, passing the integrated risk gate, **and** typing an interactive TTY challenge code (`YES <CODE>`) in a real terminal so non-interactive agents cannot self-approve live orders.

@@ -34,9 +34,9 @@ In Claude Code, run:
 ```
 
 ### Option B: Clone & Install Locally (Antigravity + Claude Code)
-1. **Install skills locally (workspace `.agents/skills/`) and globally (`~/.gemini/config/skills/` & `~/.claude/skills/`):**
+1. **Install skills locally inside the repo (`--scope local`), into parent workspace (`--scope workspace`), or globally (`--scope all` for `~/.gemini/config/skills/` & `~/.claude/skills/`):**
    ```bash
-   python install_skills.py
+   python install_skills.py --scope all
    ```
 
 2. **Configure your broker (optional — falls back to Yahoo Finance `.NS`/`.BO` + NSE public data if no token is set):**

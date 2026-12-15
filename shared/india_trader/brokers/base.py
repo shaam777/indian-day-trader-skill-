@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import urllib.error
 import urllib.request
 from abc import ABC, abstractmethod
@@ -28,7 +29,7 @@ class OrderRequest:
 
 
 class LiveOrderBlockedError(PermissionError):
-    """Raised when a live order is attempted without paper=False and explicit YES."""
+    """Raised when a live order is attempted without explicit human approval."""
 
 
 def http_json(
@@ -56,16 +57,30 @@ def http_json(
         raise RuntimeError(f"HTTP {exc.code} from {url}: {body}") from exc
 
 
-def enforce_live_confirmation(cfg: dict[str, Any], confirm_token: str | None) -> None:
-    """Enforce paper-by-default and explicit 'YES' human gate before live routing."""
+def enforce_live_confirmation(
+    cfg: dict[str, Any],
+    confirm_token: str | None,
+    *,
+    require_tty: bool = False,
+    interactive_confirmed: bool | None = None,
+) -> None:
+    """Enforce paper-by-default and explicit human TTY confirmation before live routing."""
     if cfg.get("paper", True):
         raise LiveOrderBlockedError(
-            "Config has paper=true. Set paper=false in config.json and pass --confirm YES to place live orders."
+            "Config has paper=true. Set paper=false in config.json and complete interactive confirmation for live orders."
         )
     if cfg.get("require_explicit_yes", True) and confirm_token != "YES":
         raise LiveOrderBlockedError(
             "Explicit human confirmation required: pass --confirm YES only after user approves."
         )
+    if require_tty:
+        is_tty = sys.stdin.isatty() if interactive_confirmed is None else interactive_confirmed
+        if not is_tty:
+            raise LiveOrderBlockedError(
+                "Live orders require an interactive human terminal (TTY) challenge; automated non-interactive live routing is blocked."
+            )
+        if interactive_confirmed is False:
+            raise LiveOrderBlockedError("Interactive live-order challenge did not match.")
 
 
 class BrokerAdapter(ABC):
@@ -96,4 +111,4 @@ class BrokerAdapter(ABC):
 
     @abstractmethod
     def place_order(self, order: OrderRequest, confirm_token: str | None = None) -> dict[str, Any]:
-        """Submit order (paper ledger or live broker after explicit YES gate)."""
+        """Submit order (paper ledger or live broker after explicit human gate)."""

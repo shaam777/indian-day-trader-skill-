@@ -1,4 +1,8 @@
-"""Time Machine Monte Carlo intraday replay simulator for Indian sessions."""
+"""Time Machine Monte Carlo intraday replay simulator for Indian sessions.
+
+Avoids overnight gap leakage by filtering bar-to-bar returns strictly within
+the same trading session date, and applies realistic round-trip slippage.
+"""
 
 from __future__ import annotations
 
@@ -6,6 +10,26 @@ import random
 from typing import Any, Sequence
 
 from .costs import Segment, estimate_round_trip_charges
+
+
+def extract_intraday_returns(candles: Sequence[dict[str, Any]]) -> tuple[list[float], int]:
+    """Compute same-day bar-to-bar returns and count skipped overnight boundaries."""
+    returns: list[float] = []
+    overnight_skipped = 0
+
+    for i in range(1, len(candles)):
+        prev_ts = str(candles[i - 1].get("timestamp", ""))
+        cur_ts = str(candles[i].get("timestamp", ""))
+        prev_day = prev_ts[:10] if len(prev_ts) >= 10 else ""
+        cur_day = cur_ts[:10] if len(cur_ts) >= 10 else ""
+        if prev_day and cur_day and prev_day != cur_day:
+            overnight_skipped += 1
+            continue
+        prev_c = float(candles[i - 1]["close"])
+        cur_c = float(candles[i]["close"])
+        if prev_c > 0:
+            returns.append((cur_c - prev_c) / prev_c)
+    return returns, overnight_skipped
 
 
 def run_time_machine(
@@ -19,25 +43,26 @@ def run_time_machine(
     segment: Segment = "EQ_MIS",
     bars_remaining: int = 36,
     simulations: int = 10000,
+    slippage_bps: float = 2.0,
     seed: int | None = 42,
 ) -> dict[str, Any]:
-    """Bootstrap empirical bar-to-bar returns to estimate hit probabilities net of STT."""
+    """Bootstrap same-session intraday returns with slippage net of Indian STT & charges."""
     if len(candles) < 10:
         raise ValueError("Need at least 10 historical bars to calibrate Time Machine returns.")
     if bars_remaining <= 0:
         raise ValueError("bars_remaining must be positive.")
+    if slippage_bps < 0:
+        raise ValueError("slippage_bps must be non-negative.")
 
-    returns: list[float] = []
-    for i in range(1, len(candles)):
-        prev_c = float(candles[i - 1]["close"])
-        cur_c = float(candles[i]["close"])
-        if prev_c > 0:
-            returns.append((cur_c - prev_c) / prev_c)
+    returns, overnight_skipped = extract_intraday_returns(candles)
     if not returns:
-        raise ValueError("Unable to derive non-empty return series from candles.")
+        raise ValueError("Unable to derive same-day intraday return pairs from candles.")
 
+    slip = slippage_bps / 10000.0
     rng = random.Random(seed)
     is_buy = side.upper() == "BUY"
+    effective_entry = entry_price * (1.0 + slip) if is_buy else entry_price * (1.0 - slip)
+
     target_hits = 0
     stop_hits = 0
     eod_exits = 0
@@ -46,29 +71,29 @@ def run_time_machine(
     for _ in range(simulations):
         px = entry_price
         outcome = "EOD"
-        exit_px = entry_price
+        raw_exit = entry_price
         for _bar in range(bars_remaining):
             px *= 1.0 + rng.choice(returns)
             if is_buy:
                 if px >= target_price:
                     outcome = "TARGET"
-                    exit_px = target_price
+                    raw_exit = target_price
                     break
                 if px <= stop_price:
                     outcome = "STOP"
-                    exit_px = stop_price
+                    raw_exit = stop_price
                     break
             else:
                 if px <= target_price:
                     outcome = "TARGET"
-                    exit_px = target_price
+                    raw_exit = target_price
                     break
                 if px >= stop_price:
                     outcome = "STOP"
-                    exit_px = stop_price
+                    raw_exit = stop_price
                     break
         else:
-            exit_px = px
+            raw_exit = px
 
         if outcome == "TARGET":
             target_hits += 1
@@ -77,8 +102,9 @@ def run_time_machine(
         else:
             eod_exits += 1
 
-        buy_px = entry_price if is_buy else exit_px
-        sell_px = exit_px if is_buy else entry_price
+        effective_exit = raw_exit * (1.0 - slip) if is_buy else raw_exit * (1.0 + slip)
+        buy_px = effective_entry if is_buy else effective_exit
+        sell_px = effective_exit if is_buy else effective_entry
         net_pnls.append(estimate_round_trip_charges(segment, max(1, qty), buy_px, sell_px).net_pnl)
 
     net_pnls.sort()
@@ -91,10 +117,14 @@ def run_time_machine(
     return {
         "simulations": simulations,
         "bars_remaining": bars_remaining,
+        "intraday_return_pairs": len(returns),
+        "overnight_gaps_skipped": overnight_skipped,
+        "slippage_bps_per_leg": slippage_bps,
         "side": side.upper(),
         "segment": segment,
         "qty": qty,
         "entry_price": entry_price,
+        "effective_entry_price": round(effective_entry, 4),
         "stop_price": stop_price,
         "target_price": target_price,
         "prob_target_pct": round((target_hits / n) * 100.0, 2),

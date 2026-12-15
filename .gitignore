@@ -11,3 +11,4 @@ config.json
 alerts.json
 cache/
 .india-trader/
+.agents/

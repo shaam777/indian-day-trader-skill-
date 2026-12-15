@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -17,6 +18,8 @@ DEFAULT_RSS_FEEDS: dict[str, str] = {
     "moneycontrol_markets": "https://www.moneycontrol.com/rss/marketreports.xml",
     "livemint_markets": "https://www.livemint.com/rss/markets",
 }
+
+NEWS_ERRORS = (urllib.error.URLError, urllib.error.HTTPError, ET.ParseError, json.JSONDecodeError, OSError, ValueError)
 
 
 def _parse_rss(url: str, source: str, limit: int = 10, keywords: list[str] | None = None, timeout: int = 12) -> list[dict[str, Any]]:
@@ -49,7 +52,7 @@ def fetch_google_news_india(query: str, limit: int = 10, timeout: int = 12) -> l
     )
     try:
         return _parse_rss(url, source="google_news_india", limit=limit, timeout=timeout)
-    except Exception as exc:  # noqa: BLE001
+    except NEWS_ERRORS as exc:
         return [{"source": "google_news_india", "error": str(exc)}]
 
 
@@ -73,7 +76,7 @@ def fetch_yahoo_symbol_news(symbol: str, exchange: str = "NSE", limit: int = 10,
                 "link": n.get("link", ""),
             })
         return out
-    except Exception as exc:  # noqa: BLE001
+    except NEWS_ERRORS as exc:
         return [{"source": "yahoo_news", "error": str(exc)}]
 
 
@@ -89,6 +92,6 @@ def fetch_rss_headlines(
     for source, url in selected.items():
         try:
             items.extend(_parse_rss(url, source=source, limit=limit_per_feed, keywords=keywords, timeout=timeout))
-        except Exception as exc:  # noqa: BLE001
+        except NEWS_ERRORS as exc:
             items.append({"source": source, "error": str(exc)})
     return items

@@ -31,6 +31,7 @@ def main() -> None:
     parser.add_argument("--interval", default="5m")
     parser.add_argument("--days", type=int, default=15)
     parser.add_argument("--sims", type=int, default=10000)
+    parser.add_argument("--slippage-bps", type=float, default=2.0, help="Per-leg slippage in bps (default: 2.0)")
     parser.add_argument("--bars-remaining", type=int, default=0, help="Override remaining 5m bars before MIS cutoff")
     parser.add_argument("--broker", default=None)
     args = parser.parse_args()
@@ -44,7 +45,7 @@ def main() -> None:
 
     bars_rem = args.bars_remaining
     if bars_rem <= 0:
-        mkt = get_market_status(mis_cutoff=cfg.get("mis_square_off_ist", "15:15"))
+        mkt = get_market_status(mis_cutoff=cfg.get("mis_square_off_ist", "15:15"), cache_dir=cfg.get("cache_dir"))
         mins = mkt.get("minutes_to_mis_cutoff") or 180
         bars_rem = max(6, mins // 5)
 
@@ -58,6 +59,7 @@ def main() -> None:
         segment=args.segment,
         bars_remaining=bars_rem,
         simulations=args.sims,
+        slippage_bps=args.slippage_bps,
     )
     sim["symbol"] = args.symbol.upper()
     sim["source"] = adapter.name

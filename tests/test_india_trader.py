@@ -1,11 +1,11 @@
-"""Unit tests for india-day-trader-skill core logic and safety guardrails."""
+"""Unit tests for india-day-trader-skill core logic, charges, clock, simulator, and safety gates."""
 
 from __future__ import annotations
 
 import sys
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,22 +19,26 @@ from india_trader.brokers.yahoo_fallback import to_yahoo_symbol
 from india_trader.config import DEFAULT_CONFIG
 from india_trader.costs import estimate_round_trip_charges
 from india_trader.indicators import atr, ema, intraday_vwap, opening_range, rsi
-from india_trader.ist_clock import IST, get_market_status
+from india_trader.ist_clock import IST, get_market_status, is_trading_day
 from india_trader.risk import evaluate_trade_risk, size_position
-from india_trader.simulator import run_time_machine
+from india_trader.simulator import extract_intraday_returns, run_time_machine
 
 
-def _sample_candles(n: int = 40, start_px: float = 100.0) -> list[dict]:
+def _sample_candles(n: int = 40, start_px: float = 100.0, multi_day: bool = False) -> list[dict]:
     candles = []
     px = start_px
     for i in range(n):
         step = 0.4 if i % 3 != 0 else -0.25
+        day_num = 15 if (not multi_day or i < n // 2) else 16
+        # Inject an overnight +5% gap on day switch when multi_day=True
+        if multi_day and i == n // 2:
+            px = px * 1.05
         o = px
         c = px + step
         h = max(o, c) + 0.3
         l = min(o, c) - 0.2
         candles.append({
-            "timestamp": f"2026-12-15T09:{15 + (i % 45):02d}:00+05:30",
+            "timestamp": f"2026-12-{day_num:02d}T09:{15 + (i % 45):02d}:00+05:30",
             "open": round(o, 2),
             "high": round(h, 2),
             "low": round(l, 2),
@@ -46,6 +50,17 @@ def _sample_candles(n: int = 40, start_px: float = 100.0) -> list[dict]:
 
 
 class TestIndianCostsAndClock(unittest.TestCase):
+    def test_april_2026_fno_stt_and_march_2026_nse_charges(self) -> None:
+        # Nifty futures 1 lot (75 * 25000 = 18,75,000 sell value) -> 0.05% STT = ~938
+        fut = estimate_round_trip_charges("FUT", qty=75, buy_price=24900.0, sell_price=25000.0)
+        self.assertEqual(fut.stt, 938.0)
+        self.assertAlmostEqual(fut.exchange_txn, round((1867500 + 1875000) * 0.0000183, 2), places=2)
+
+        # Options sell STT 0.15%, exchange txn 0.03553%
+        opt = estimate_round_trip_charges("OPT", qty=100, buy_price=200.0, sell_price=220.0)
+        self.assertEqual(opt.stt, 33.0)
+        self.assertAlmostEqual(opt.exchange_txn, round(42000 * 0.0003553, 2), places=2)
+
     def test_mis_round_trip_charges(self) -> None:
         res = estimate_round_trip_charges("EQ_MIS", qty=100, buy_price=500.0, sell_price=510.0)
         self.assertEqual(res.gross_pnl, 1000.0)
@@ -53,10 +68,11 @@ class TestIndianCostsAndClock(unittest.TestCase):
         self.assertGreater(res.total_charges, 30.0)
         self.assertAlmostEqual(res.net_pnl, 1000.0 - res.total_charges, places=2)
 
-    def test_ist_market_sessions(self) -> None:
+    def test_ist_market_sessions_and_2027_fixed_holidays(self) -> None:
         pre = get_market_status(datetime(2026, 12, 15, 9, 5, tzinfo=IST))
         self.assertEqual(pre["session"], "PRE_OPEN_ORDER_ENTRY")
         self.assertFalse(pre["can_place_new_mis"])
+        self.assertTrue(pre["holiday_calendar_verified"])
 
         live = get_market_status(datetime(2026, 12, 15, 11, 0, tzinfo=IST))
         self.assertEqual(live["session"], "CONTINUOUS_TRADING")
@@ -69,6 +85,17 @@ class TestIndianCostsAndClock(unittest.TestCase):
         holiday = get_market_status(datetime(2026, 12, 25, 11, 0, tzinfo=IST))
         self.assertFalse(holiday["is_trading_day"])
         self.assertEqual(holiday["reason"], "Christmas")
+
+        # 26 Jan 2027 (Tuesday) must be closed as Republic Day even before 2027 NSE circular is cached
+        open_2027, reason_2027, verified_2027 = is_trading_day(date(2027, 1, 26))
+        self.assertFalse(open_2027)
+        self.assertEqual(reason_2027, "Republic Day")
+        self.assertFalse(verified_2027)
+
+        status_2027_open = get_market_status(datetime(2027, 1, 27, 11, 0, tzinfo=IST))
+        self.assertTrue(status_2027_open["is_trading_day"])
+        self.assertFalse(status_2027_open["holiday_calendar_verified"])
+        self.assertIsNotNone(status_2027_open["calendar_warning"])
 
 
 class TestIndicatorsAndYahooMapping(unittest.TestCase):
@@ -99,7 +126,6 @@ class TestRiskAndBudget(unittest.TestCase):
             leverage=1.0,
             lot_size=75,
         )
-        # Max risk = 2000; stop dist = 10 -> 200 qty -> rounded down to 2 lots = 150
         self.assertEqual(sizing["lots"], 2)
         self.assertEqual(sizing["qty"], 150)
 
@@ -171,10 +197,21 @@ class TestPaperLedgerAndSafetyGate(unittest.TestCase):
             enforce_live_confirmation({"paper": True, "require_explicit_yes": True}, "YES")
         with self.assertRaises(LiveOrderBlockedError):
             enforce_live_confirmation({"paper": False, "require_explicit_yes": True}, "yes")
-        enforce_live_confirmation({"paper": False, "require_explicit_yes": True}, "YES")
+        with self.assertRaises(LiveOrderBlockedError):
+            enforce_live_confirmation(
+                {"paper": False, "require_explicit_yes": True},
+                "YES",
+                require_tty=True,
+                interactive_confirmed=False,
+            )
+        enforce_live_confirmation(
+            {"paper": False, "require_explicit_yes": True},
+            "YES",
+            require_tty=True,
+            interactive_confirmed=True,
+        )
 
     def test_groww_and_zerodha_adapters(self) -> None:
-        # RFC 6238 official SHA1 test vector at T=59s (secret "12345678901234567890" -> "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ")
         self.assertEqual(generate_totp("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", for_time=59), "287082")
         groww = GrowwAdapter(DEFAULT_CONFIG)
         self.assertEqual(groww._groww_segment("NSE"), ("NSE", "CASH"))
@@ -194,9 +231,13 @@ class TestPaperLedgerAndSafetyGate(unittest.TestCase):
 
 
 class TestTimeMachine(unittest.TestCase):
-    def test_monte_carlo_replay(self) -> None:
-        candles = _sample_candles(50)
-        sim = run_time_machine(
+    def test_monte_carlo_skips_overnight_gaps_and_applies_slippage(self) -> None:
+        candles = _sample_candles(50, multi_day=True)
+        returns, skipped = extract_intraday_returns(candles)
+        self.assertEqual(skipped, 1)
+        self.assertTrue(all(abs(r) < 0.02 for r in returns))
+
+        no_slip = run_time_machine(
             candles,
             entry_price=110.0,
             stop_price=108.0,
@@ -206,8 +247,23 @@ class TestTimeMachine(unittest.TestCase):
             segment="EQ_MIS",
             bars_remaining=20,
             simulations=500,
+            slippage_bps=0.0,
         )
-        total_pct = sim["prob_target_pct"] + sim["prob_stop_pct"] + sim["prob_mis_cutoff_exit_pct"]
+        with_slip = run_time_machine(
+            candles,
+            entry_price=110.0,
+            stop_price=108.0,
+            target_price=114.0,
+            side="BUY",
+            qty=25,
+            segment="EQ_MIS",
+            bars_remaining=20,
+            simulations=500,
+            slippage_bps=5.0,
+        )
+        self.assertEqual(with_slip["overnight_gaps_skipped"], 1)
+        self.assertLess(with_slip["expected_net_pnl_inr"], no_slip["expected_net_pnl_inr"])
+        total_pct = with_slip["prob_target_pct"] + with_slip["prob_stop_pct"] + with_slip["prob_mis_cutoff_exit_pct"]
         self.assertAlmostEqual(total_pct, 100.0, places=1)
 
 
