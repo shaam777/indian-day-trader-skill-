@@ -1,0 +1,13 @@
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Local user secrets, ledgers, alerts, and market caches
+config.json
+.env
+*.db
+*.sqlite
+alerts.json
+cache/
+.india-trader/

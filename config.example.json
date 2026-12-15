@@ -1,0 +1,56 @@
+{
+  "paper": true,
+  "require_explicit_yes": true,
+  "default_exchange": "NSE",
+  "broker": "fyers",
+  "capital_inr": 100000,
+  "max_risk_per_trade_pct": 1.0,
+  "max_daily_loss_inr": 3000,
+  "max_open_positions": 3,
+  "mis_square_off_ist": "15:15",
+  "default_mis_leverage": 5.0,
+  "min_risk_reward": 2.0,
+  "avoid_circuit_within_pct": 1.5,
+  "block_t2t_be_gsm": true,
+  "block_asm_intraday": true,
+  "block_fno_ban": true,
+  "ledger_path": "~/.india-trader/paper_ledger.db",
+  "alerts_path": "~/.india-trader/alerts.json",
+  "cache_dir": "~/.india-trader/cache",
+  "brokers": {
+    "fyers": {
+      "client_id": "",
+      "secret_key": "",
+      "redirect_uri": "http://127.0.0.1:8080/callback",
+      "access_token_env": "FYERS_ACCESS_TOKEN"
+    },
+    "angelone": {
+      "api_key_env": "ANGELONE_API_KEY",
+      "client_code_env": "ANGELONE_CLIENT_CODE",
+      "pin_env": "ANGELONE_PIN",
+      "totp_secret_env": "ANGELONE_TOTP_SECRET",
+      "jwt_token_env": "ANGELONE_JWT_TOKEN"
+    },
+    "upstox": {
+      "api_key_env": "UPSTOX_API_KEY",
+      "api_secret_env": "UPSTOX_API_SECRET",
+      "redirect_uri": "http://127.0.0.1:8080/callback",
+      "access_token_env": "UPSTOX_ACCESS_TOKEN"
+    },
+    "zerodha": {
+      "api_key_env": "KITE_API_KEY",
+      "api_secret_env": "KITE_API_SECRET",
+      "access_token_env": "KITE_ACCESS_TOKEN"
+    },
+    "groww": {
+      "api_key_env": "GROWW_API_KEY",
+      "api_secret_env": "GROWW_API_SECRET",
+      "totp_secret_env": "GROWW_TOTP_SECRET",
+      "access_token_env": "GROWW_ACCESS_TOKEN"
+    },
+    "dhan": {
+      "client_id_env": "DHAN_CLIENT_ID",
+      "access_token_env": "DHAN_ACCESS_TOKEN"
+    }
+  }
+}
