@@ -90,12 +90,12 @@ class ZerodhaAdapter(BrokerAdapter):
         res = http_json(f"{KITE_API}/instruments/historical/{instrument_token}/{k_int}?{qs}", headers=self._headers())
         candles: list[dict[str, Any]] = []
         for row in (res.get("data") or {}).get("candles") or []:
-            ts, o, h, l, cl, vol = row[:6]
+            ts, o, h, low_px, cl, vol = row[:6]
             candles.append({
                 "timestamp": str(ts),
                 "open": float(o),
                 "high": float(h),
-                "low": float(l),
+                "low": float(low_px),
                 "close": float(cl),
                 "volume": int(vol),
             })

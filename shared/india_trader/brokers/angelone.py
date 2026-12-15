@@ -95,12 +95,12 @@ class AngelOneAdapter(BrokerAdapter):
         res = http_json(f"{SMART_BASE}/secure/angelbroking/historical/v1/getCandleData", method="POST", headers=self._headers(), payload=payload)
         candles: list[dict[str, Any]] = []
         for row in res.get("data", []) or []:
-            ts, o, h, l, cl, vol = row[:6]
+            ts, o, h, low_px, cl, vol = row[:6]
             candles.append({
                 "timestamp": str(ts),
                 "open": float(o),
                 "high": float(h),
-                "low": float(l),
+                "low": float(low_px),
                 "close": float(cl),
                 "volume": int(vol),
             })

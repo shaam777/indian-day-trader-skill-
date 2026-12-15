@@ -119,7 +119,7 @@ class GrowwAdapter(BrokerAdapter):
         raw = (res.get("payload") or res.get("data") or {}).get("candles") or []
         candles: list[dict[str, Any]] = []
         for row in raw:
-            ts, o, h, l, cl, vol = row[:6]
+            ts, o, h, low_px, cl, vol = row[:6]
             if isinstance(ts, (int, float)):
                 epoch = ts / 1000.0 if ts > 1e12 else ts
                 ts_str = datetime.fromtimestamp(epoch, tz=IST).isoformat()
@@ -129,7 +129,7 @@ class GrowwAdapter(BrokerAdapter):
                 "timestamp": ts_str,
                 "open": float(o),
                 "high": float(h),
-                "low": float(l),
+                "low": float(low_px),
                 "close": float(cl),
                 "volume": int(vol),
             })

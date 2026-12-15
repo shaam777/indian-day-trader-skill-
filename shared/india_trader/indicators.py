@@ -59,9 +59,9 @@ def atr(candles: Sequence[dict], period: int = 14) -> list[float | None]:
     trs: list[float] = [candles[0]["high"] - candles[0]["low"]]
     for i in range(1, len(candles)):
         h = candles[i]["high"]
-        l = candles[i]["low"]
+        low_px = candles[i]["low"]
         pc = candles[i - 1]["close"]
-        trs.append(max(h - l, abs(h - pc), abs(l - pc)))
+        trs.append(max(h - low_px, abs(h - pc), abs(low_px - pc)))
     val = sum(trs[1 : period + 1]) / period
     out[period] = val
     for i in range(period + 1, len(candles)):

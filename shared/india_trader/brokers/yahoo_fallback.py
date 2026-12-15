@@ -82,15 +82,15 @@ class YahooFallbackAdapter(BrokerAdapter):
 
         candles: list[dict[str, Any]] = []
         for idx, ts in enumerate(timestamps):
-            o, h, l, c = opens[idx], highs[idx], lows[idx], closes[idx]
-            if None in (o, h, l, c):
+            o, h, low_px, c = opens[idx], highs[idx], lows[idx], closes[idx]
+            if None in (o, h, low_px, c):
                 continue
             dt = datetime.fromtimestamp(ts, tz=IST)
             candles.append({
                 "timestamp": dt.isoformat(),
                 "open": round(float(o), 4),
                 "high": round(float(h), 4),
-                "low": round(float(l), 4),
+                "low": round(float(low_px), 4),
                 "close": round(float(c), 4),
                 "volume": int(volumes[idx] or 0),
             })

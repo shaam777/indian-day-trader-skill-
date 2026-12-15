@@ -116,12 +116,12 @@ class FyersAdapter(BrokerAdapter):
         data = http_json(f"{FYERS_DATA}/history?{qs}", headers=self._headers())
         candles: list[dict[str, Any]] = []
         for c in data.get("candles", []) or []:
-            ts, o, h, l, cl, vol = c[:6]
+            ts, o, h, low_px, cl, vol = c[:6]
             candles.append({
                 "timestamp": datetime.fromtimestamp(ts, tz=IST).isoformat(),
                 "open": float(o),
                 "high": float(h),
-                "low": float(l),
+                "low": float(low_px),
                 "close": float(cl),
                 "volume": int(vol),
             })

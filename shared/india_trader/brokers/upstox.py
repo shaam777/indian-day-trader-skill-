@@ -84,12 +84,12 @@ class UpstoxAdapter(BrokerAdapter):
         raw_candles = (res.get("data") or {}).get("candles") or []
         candles: list[dict[str, Any]] = []
         for c in reversed(raw_candles):  # Upstox returns newest-first
-            ts, o, h, l, cl, vol = c[:6]
+            ts, o, h, low_px, cl, vol = c[:6]
             candles.append({
                 "timestamp": str(ts),
                 "open": float(o),
                 "high": float(h),
-                "low": float(l),
+                "low": float(low_px),
                 "close": float(cl),
                 "volume": int(vol),
             })

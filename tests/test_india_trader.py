@@ -36,12 +36,12 @@ def _sample_candles(n: int = 40, start_px: float = 100.0, multi_day: bool = Fals
         o = px
         c = px + step
         h = max(o, c) + 0.3
-        l = min(o, c) - 0.2
+        low_px = min(o, c) - 0.2
         candles.append({
             "timestamp": f"2026-12-{day_num:02d}T09:{15 + (i % 45):02d}:00+05:30",
             "open": round(o, 2),
             "high": round(h, 2),
-            "low": round(l, 2),
+            "low": round(low_px, 2),
             "close": round(c, 2),
             "volume": 10000 + (i * 250),
         })

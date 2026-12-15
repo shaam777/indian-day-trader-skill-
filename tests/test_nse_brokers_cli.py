@@ -97,6 +97,7 @@ class TestNSEClient(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             client = NSEClient(cache_dir=tmp)
             err = urllib.error.HTTPError("https://www.nseindia.com", 403, "Forbidden", {}, None)
+            self.addCleanup(err.close)
             with patch.object(client.opener, "open", side_effect=err):
                 with self.assertRaises(NSEBlockedError):
                     client.get_corporate_announcements("SBIN")
