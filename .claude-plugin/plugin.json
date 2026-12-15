@@ -1,0 +1,22 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "india-day-trader-skill",
+  "displayName": "India Day Trader Skill (NSE/BSE)",
+  "version": "0.1.0",
+  "description": "11 modular Indian stock market (NSE/BSE Cash & F&O) day-trading skills with paper trading by default, Indian STT/charges accounting, and Zerodha Kite / Groww / Fyers / Angel One / Upstox / Dhan adapters.",
+  "author": {
+    "name": "shaam777"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/shaam777/indian-day-trader-skill-",
+  "keywords": [
+    "nse",
+    "bse",
+    "india",
+    "day-trading",
+    "fno",
+    "zerodha",
+    "groww",
+    "paper-trading"
+  ]
+}

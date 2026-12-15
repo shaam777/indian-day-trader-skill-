@@ -1,0 +1,31 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "india-day-trader-skill",
+  "description": "11 modular Indian stock market (NSE/BSE Cash & F&O) AI day-trading skills with Zerodha Kite, Groww, Fyers, Angel One, Upstox, Dhan, and paper trading by default.",
+  "owner": {
+    "name": "shaam777"
+  },
+  "plugins": [
+    {
+      "name": "india-day-trader-skill",
+      "version": "0.1.0",
+      "description": "11 modular NSE/BSE Cash & F&O day-trading skills: scanner, news, entry, exit, Time Machine Monte Carlo, budget, risk gatekeeper, analyst, smart-money, alerts, and broker/paper ledger.",
+      "source": "./",
+      "author": {
+        "name": "shaam777"
+      },
+      "license": "MIT",
+      "keywords": [
+        "indian-stock-market",
+        "nse",
+        "bse",
+        "day-trading",
+        "fno",
+        "zerodha",
+        "groww",
+        "fyers",
+        "paper-trading"
+      ]
+    }
+  ]
+}

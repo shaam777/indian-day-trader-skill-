@@ -26,6 +26,14 @@ An Indian stock market (**NSE / BSE Cash Equities & Index/Stock F&O**) adaptatio
 
 ## Quick Setup
 
+### Option A: Claude Code Plugin Marketplace
+In Claude Code, run:
+```text
+/plugin marketplace add shaam777/indian-day-trader-skill-
+/plugin install india-day-trader-skill@india-day-trader-skill
+```
+
+### Option B: Clone & Install Locally (Antigravity + Claude Code)
 1. **Install skills locally (workspace `.agents/skills/`) and globally (`~/.gemini/config/skills/` & `~/.claude/skills/`):**
    ```bash
    python install_skills.py
