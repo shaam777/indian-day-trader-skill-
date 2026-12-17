@@ -18,7 +18,7 @@ from india_trader.brokers.paper import PaperLedger
 from india_trader.brokers.yahoo_fallback import to_yahoo_symbol
 from india_trader.config import DEFAULT_CONFIG
 from india_trader.costs import estimate_round_trip_charges
-from india_trader.indicators import atr, ema, intraday_vwap, opening_range, rsi
+from india_trader.indicators import atr, ema, intraday_vwap, opening_range, relative_volume, rsi
 from india_trader.ist_clock import IST, get_market_status, is_trading_day
 from india_trader.risk import evaluate_trade_risk, size_position
 from india_trader.simulator import extract_intraday_returns, run_time_machine
@@ -109,6 +109,11 @@ class TestIndicatorsAndYahooMapping(unittest.TestCase):
         orb = opening_range(candles, 3)
         self.assertIsNotNone(orb)
         self.assertGreater(orb["or_high"], orb["or_low"])
+        # Forming bar with 0 volume should fall back to last completed bar
+        candles_with_forming = candles + [{"timestamp": "2026-12-15T10:00:00+05:30", "open": 105, "high": 105, "low": 105, "close": 105, "volume": 0}]
+        rvol = relative_volume(candles_with_forming, 10)
+        self.assertIsNotNone(rvol)
+        self.assertGreater(rvol, 0.0)
 
     def test_yahoo_symbols(self) -> None:
         self.assertEqual(to_yahoo_symbol("RELIANCE", "NSE"), "RELIANCE.NS")

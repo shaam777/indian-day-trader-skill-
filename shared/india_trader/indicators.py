@@ -107,10 +107,14 @@ def opening_range(candles: Sequence[dict], num_bars: int = 3) -> dict[str, float
 
 
 def relative_volume(candles: Sequence[dict], lookback: int = 20) -> float | None:
-    """Compare latest bar volume against prior lookback-bar average."""
+    """Compare latest completed bar volume against prior non-zero lookback-bar average."""
     if len(candles) < 2:
         return None
-    prior = [float(b.get("volume", 0) or 0) for b in candles[-(lookback + 1) : -1]]
+    end_idx = len(candles) - 1
+    if float(candles[end_idx].get("volume", 0) or 0) == 0 and len(candles) >= 3:
+        end_idx -= 1  # Skip currently forming bar if exchange/Yahoo feed reports 0 volume
+    latest = float(candles[end_idx].get("volume", 0) or 0)
+    prior_slice = candles[max(0, end_idx - lookback) : end_idx]
+    prior = [float(b.get("volume", 0) or 0) for b in prior_slice if float(b.get("volume", 0) or 0) > 0]
     avg = sum(prior) / len(prior) if prior else 0.0
-    latest = float(candles[-1].get("volume", 0) or 0)
     return round(latest / avg, 3) if avg > 0 else None

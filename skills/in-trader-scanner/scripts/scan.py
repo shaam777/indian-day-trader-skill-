@@ -28,10 +28,12 @@ def scan_symbol(adapter, symbol: str, exchange: str, interval: str, ban_set: set
         return {"symbol": symbol, "error": "insufficient candles"}
 
     closes = [c["close"] for c in candles]
-    vwap_vals = intraday_vwap(candles)
+    last_day = str(candles[-1]["timestamp"])[:10]
+    today_bars = [c for c in candles if str(c["timestamp"]).startswith(last_day)] or candles[-20:]
+    vwap_vals = intraday_vwap(today_bars)
     rsi_vals = rsi(closes, 14)
     atr_vals = atr(candles, 14)
-    orb = opening_range(candles[-75:], 3)
+    orb = opening_range(today_bars, 3)
     rvol = relative_volume(candles, 20)
 
     ltp = closes[-1]
